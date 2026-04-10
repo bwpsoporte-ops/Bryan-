@@ -2,8 +2,8 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Bryan: ¡Salva a la Princesa!</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Bryan: ¡Salva a la Princesa! + Estrategia</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 
@@ -36,18 +36,32 @@
   canvas {
     border: 4px solid #FFD700;
     box-shadow: 0 0 30px #FFD70066, 0 0 60px #ff6b0044;
-    image-rendering: pixelated;
+    image-rendering: crisp-edges; /* pixelated */
     display: block;
   }
 
+  #strategyBox {
+    width: 800px;
+    margin: 8px 0 4px;
+    background: #11141c;
+    border: 2px solid #5f9;
+    padding: 8px 12px;
+    color: #9f9;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 11px;
+    text-align: center;
+    box-shadow: 0 0 12px #5f9;
+    text-shadow: 1px 1px #000;
+  }
+
   #overlay {
-    position: absolute;
+    position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: rgba(0,0,0,0.82);
+    background: rgba(0,0,0,0.85);
     z-index: 10;
   }
 
@@ -117,6 +131,7 @@
   @media (max-width: 860px) {
     canvas { width: 100vw; height: auto; }
     #ui { width: 100vw; padding: 0 8px; }
+    #strategyBox { width: 100vw; font-size: 9px; }
     #mobileControls { display: flex; }
   }
 </style>
@@ -132,6 +147,8 @@
 
 <canvas id="gameCanvas" width="800" height="450"></canvas>
 
+<div id="strategyBox">🧩 ESTRATEGIA: ¡Salta sobre los enemigos!</div>
+
 <div id="mobileControls">
   <button class="mBtn" id="btnLeft">◀</button>
   <button class="mBtn" id="btnJump">▲</button>
@@ -143,11 +160,27 @@
   <p>¡SALVA A LA PRINCESA!</p>
   <p style="color:#ff9">SALTA SOBRE ENEMIGOS</p>
   <p style="color:#9f9">RECOGE MONEDAS ⭐</p>
-  <button id="startBtn" onclick="startGame()">▶ JUGAR</button>
+  <button id="startBtn">▶ JUGAR</button>
   <p class="sub">← → MOVERSE &nbsp; ESPACIO / ↑ SALTAR</p>
 </div>
 
 <script>
+// ── Polyfill para roundRect ────────────────────────────
+CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r) {
+  if (w < 2 * r) r = w / 2;
+  if (h < 2 * r) r = h / 2;
+  this.moveTo(x + r, y);
+  this.lineTo(x + w - r, y);
+  this.quadraticCurveTo(x + w, y, x + w, y + r);
+  this.lineTo(x + w, y + h - r);
+  this.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  this.lineTo(x + r, y + h);
+  this.quadraticCurveTo(x, y + h, x, y + h - r);
+  this.lineTo(x, y + r);
+  this.quadraticCurveTo(x, y, x + r, y);
+  return this;
+};
+
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 const W = canvas.width, H = canvas.height;
@@ -160,6 +193,9 @@ let gameLoop;
 let particles = [];
 let clouds = [];
 let tick = 0;
+
+// Estrategia
+let strategyMessage = "🧩 ESTRATEGIA: Avanza y salta sobre enemigos";
 
 // ── Player ─────────────────────────────────────────────
 const GRAVITY = 0.55;
@@ -196,7 +232,6 @@ function buildLevel(n) {
     if (Math.random() > 0.15 || x < 400)
       platforms.push({ x, y: 400, w: 200, h: 50, type: 'ground' });
   }
-  // Always solid ground near start
   platforms.push({ x: -200, y: 400, w: 600, h: 50, type: 'ground' });
 
   // Floating platforms
@@ -211,14 +246,13 @@ function buildLevel(n) {
     });
   }
 
-  // Coins on platforms
+  // Coins
   platforms.forEach(p => {
     if (p.type === 'float' && Math.random() > 0.3) {
       for (let c = 0; c < 3; c++)
         coins.push({ x: p.x + 10 + c * 22, y: p.y - 28, r: 10, collected: false, anim: Math.random() * Math.PI * 2 });
     }
   });
-  // Ground coins
   for (let i = 0; i < 8; i++)
     coins.push({ x: 200 + i * 180 + Math.random() * 80, y: 370, r: 10, collected: false, anim: Math.random() * Math.PI * 2 });
 
@@ -237,10 +271,8 @@ function buildLevel(n) {
     });
   }
 
-  // Castle (goal)
   castle = { x: 2400 + n * 200, y: 300, w: 100, h: 100 };
 
-  // Clouds
   clouds = [];
   for (let i = 0; i < 12; i++)
     clouds.push({ x: Math.random() * 3000, y: 40 + Math.random() * 120, w: 80 + Math.random() * 80, spd: 0.3 + Math.random() * 0.3 });
@@ -294,14 +326,12 @@ function spawnParticles(x, y, color, count = 8) {
 
 // ── Drawing ────────────────────────────────────────────
 function drawBackground() {
-  // Sky gradient
   const sky = ctx.createLinearGradient(0, 0, 0, H);
   sky.addColorStop(0, '#1a6bc4');
   sky.addColorStop(1, '#70c5f0');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, W, H);
 
-  // Mountains
   ctx.fillStyle = '#5a9e6f';
   [
     [0, 320, 250, 160], [200, 340, 200, 140], [380, 310, 280, 180],
@@ -315,7 +345,6 @@ function drawBackground() {
     ctx.fill();
   });
 
-  // Clouds
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   clouds.forEach(c => {
     const cx = c.x - camX * 0.5;
@@ -335,7 +364,6 @@ function drawPlatform(p) {
     ctx.fillRect(rx, p.y, p.w, p.h);
     ctx.fillStyle = '#7ec850';
     ctx.fillRect(rx, p.y, p.w, 12);
-    // Grass detail
     for (let gx = 0; gx < p.w; gx += 14) {
       ctx.fillStyle = '#5cb840';
       ctx.fillRect(rx + gx, p.y - 4, 5, 6);
@@ -346,7 +374,6 @@ function drawPlatform(p) {
     ctx.fillRect(rx, p.y, p.w, p.h);
     ctx.fillStyle = '#e0a04a';
     ctx.fillRect(rx, p.y, p.w, 8);
-    // Brick pattern
     ctx.fillStyle = '#b06428';
     for (let bx = 0; bx < p.w; bx += 30) ctx.fillRect(rx + bx, p.y + 1, 1, p.h - 2);
   }
@@ -357,20 +384,16 @@ function drawCastle() {
   const rx = castle.x - camX;
   if (rx > W + 200 || rx + castle.w < -200) return;
   const { w, h } = castle;
-  // Tower
   ctx.fillStyle = '#888';
   ctx.fillRect(rx, castle.y, w, h);
-  // Battlements
   ctx.fillStyle = '#666';
   for (let bx = 0; bx < w; bx += 16) {
     ctx.fillRect(rx + bx, castle.y - 16, 10, 16);
   }
-  // Door
   ctx.fillStyle = '#2a1a0a';
   ctx.beginPath();
   ctx.roundRect(rx + w / 2 - 15, castle.y + h - 40, 30, 40, [10, 10, 0, 0]);
   ctx.fill();
-  // Flag
   ctx.strokeStyle = '#333';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -383,7 +406,6 @@ function drawCastle() {
   ctx.lineTo(rx + w / 2 + 20, castle.y - 40);
   ctx.lineTo(rx + w / 2, castle.y - 30);
   ctx.fill();
-  // Princess hint
   if (Math.abs(player.x - (castle.x + castle.w / 2)) < 400) {
     ctx.fillStyle = `rgba(255,200,255,${0.5 + 0.3 * Math.sin(tick * 0.08)})`;
     ctx.font = '22px serif';
@@ -404,19 +426,15 @@ function drawEnemy(e) {
     }
     return;
   }
-  // Goomba-like enemy
   const bob = Math.sin(tick * 0.15) * 2;
-  // Body
   ctx.fillStyle = '#8b2500';
   ctx.beginPath();
   ctx.ellipse(rx + e.w / 2, e.y + e.h - 10 + bob, e.w / 2, e.h / 2 - 4, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Head
   ctx.fillStyle = '#c03000';
   ctx.beginPath();
   ctx.ellipse(rx + e.w / 2, e.y + 10 + bob, e.w / 2, e.w / 2, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Eyes
   ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.ellipse(rx + e.w / 2 - 6, e.y + 8 + bob, 5, 5, 0, 0, Math.PI * 2);
@@ -427,7 +445,6 @@ function drawEnemy(e) {
   ctx.ellipse(rx + e.w / 2 - 6 + (e.vx > 0 ? 2 : -2), e.y + 8 + bob, 3, 3, 0, 0, Math.PI * 2);
   ctx.ellipse(rx + e.w / 2 + 6 + (e.vx > 0 ? 2 : -2), e.y + 8 + bob, 3, 3, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Feet
   ctx.fillStyle = '#4a1200';
   const footOff = Math.sin(tick * 0.2) * 5;
   ctx.beginPath();
@@ -447,37 +464,29 @@ function drawPlayer() {
   else ctx.translate(rx, 0);
 
   const py = player.y;
-  // Cape / overalls
   ctx.fillStyle = '#2255cc';
   ctx.beginPath();
   ctx.roundRect(2, py + 16, player.w - 4, player.h - 16, 4);
   ctx.fill();
-  // Shirt
   ctx.fillStyle = '#e03030';
   ctx.fillRect(4, py + 10, player.w - 8, 14);
-  // Head
   ctx.fillStyle = '#f5c278';
   ctx.beginPath();
   ctx.ellipse(player.w / 2, py + 8 + bob, 13, 13, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Hat (B for Bryan!)
   ctx.fillStyle = '#e03030';
   ctx.fillRect(1, py + bob - 2, player.w - 2, 8);
   ctx.fillRect(3, py + bob - 8, player.w - 6, 8);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 8px Press Start 2P, monospace';
   ctx.fillText('B', 9, py + bob + 4);
-  // Eye
   ctx.fillStyle = '#222';
   ctx.beginPath();
   ctx.ellipse(player.w / 2 + 5, py + 8 + bob, 2.5, 2.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Mustache
   ctx.fillStyle = '#5c3010';
   ctx.fillRect(player.w / 2 - 2, py + 14 + bob, 10, 3);
-  // Feet
   ctx.fillStyle = '#5c3010';
-  const wa = player.onGround ? Math.sin(tick * 0.25) * 4 : 0;
   ctx.beginPath();
   ctx.roundRect(2, py + player.h - 8, 12, 8, 3);
   ctx.roundRect(player.w - 14, py + player.h - 8, 12, 8, 3);
@@ -512,21 +521,57 @@ function drawParticles() {
   ctx.globalAlpha = 1;
 }
 
-function drawHUD() {
-  // Floating score popup
+// ── Estrategia lógica ─────────────────────────────────
+function updateStrategy() {
+  if (!player || player.dead) return;
+  const px = player.x + player.w/2, py = player.y + player.h/2;
+  
+  // 1. ¿Castillo cerca?
+  if (castle && Math.abs(px - (castle.x + castle.w/2)) < 150) {
+    strategyMessage = "🏰 ¡Corre al castillo! La princesa espera.";
+    return;
+  }
+
+  // 2. ¿Enemigos vivos cerca?
+  const nearbyEnemy = enemies.find(e => !e.dead && Math.abs(e.x + e.w/2 - px) < 120 && e.y + e.h > player.y - 20);
+  if (nearbyEnemy) {
+    const ex = nearbyEnemy.x + nearbyEnemy.w/2;
+    const distX = ex - px;
+    if (player.vy > 0 && player.y + player.h < nearbyEnemy.y + 10 && Math.abs(distX) < 40) {
+      strategyMessage = "🦶 ¡Salta sobre el enemigo! Písalo.";
+    } else if (Math.abs(distX) < 70 && player.onGround) {
+      strategyMessage = "⚡ ¡Esquiva! Salta ya para evitar daño.";
+    } else {
+      strategyMessage = "⚠️ Enemigo cerca. Prepárate para saltar.";
+    }
+    return;
+  }
+
+  // 3. ¿Monedas sin recoger cerca?
+  const nearbyCoin = coins.find(c => !c.collected && Math.hypot(c.x - px, c.y - py) < 100);
+  if (nearbyCoin) {
+    strategyMessage = "⭐ Recoge las monedas para más puntos.";
+    return;
+  }
+
+  // 4. Avance general
+  if (castle && px < castle.x - 50) {
+    strategyMessage = "➡️ Avanza hacia la derecha. Salta en plataformas.";
+  } else {
+    strategyMessage = "🛡️ Explora con cuidado. Salta sobre enemigos.";
+  }
+  
+  document.getElementById('strategyBox').textContent = `🧩 ESTRATEGIA: ${strategyMessage}`;
 }
 
 // ── Game Logic ─────────────────────────────────────────
 function update() {
   tick++;
-  // Camera
   camX += (player.x - W / 3 - camX) * 0.12;
   if (camX < 0) camX = 0;
 
-  // Clouds
   clouds.forEach(c => { c.x -= c.spd; if (c.x < camX - 200) c.x = camX + W + 200; });
 
-  // Player input
   if (!player.dead) {
     player.vx = 0;
     if (keys['ArrowLeft'] || keys['KeyA'] || keys['mLeft']) { player.vx = -SPEED; player.dir = -1; }
@@ -541,11 +586,9 @@ function update() {
     resolvePlayerPlatforms();
     if (player.invincible > 0) player.invincible--;
 
-    // Fall death
     if (player.y > H + 100) die();
   }
 
-  // Enemies
   enemies.forEach(e => {
     if (e.dead) { e.deathTimer = Math.max(0, e.deathTimer - 1); return; }
     e.vy += GRAVITY;
@@ -554,16 +597,13 @@ function update() {
     resolveEnemyPlatforms(e);
     if (e.y > H + 100) { e.dead = true; }
 
-    // Edge reversal
     const standing = platforms.find(p => p.type === 'ground' && e.x > p.x - 10 && e.x + e.w < p.x + p.w + 10 && Math.abs(e.y + e.h - p.y) < 5);
     if (standing) {
       if (e.x <= standing.x) e.vx = Math.abs(e.vx);
       if (e.x + e.w >= standing.x + standing.w) e.vx = -Math.abs(e.vx);
     }
 
-    // Player-enemy collision
     if (!player.dead && player.invincible === 0 && rectOverlap(player, e)) {
-      // Stomp from above
       if (player.vy > 0 && player.y + player.h < e.y + e.h / 2 + 10) {
         e.dead = true; e.deathTimer = 20;
         player.vy = JUMP_FORCE * 0.6;
@@ -576,7 +616,6 @@ function update() {
     }
   });
 
-  // Coins
   coins.forEach(c => {
     if (!c.collected && Math.hypot(player.x + player.w / 2 - c.x, player.y + player.h / 2 - c.y) < c.r + 16) {
       c.collected = true;
@@ -586,13 +625,13 @@ function update() {
     }
   });
 
-  // Particles
   particles = particles.filter(p => { p.x += p.vx; p.y += p.vy; p.vy += 0.2; p.life--; return p.life > 0; });
 
-  // Castle / goal
   if (castle && rectOverlap(player, castle)) {
     levelClear();
   }
+
+  updateStrategy();
 }
 
 function die() {
@@ -626,7 +665,6 @@ function updateUI() {
   document.getElementById('level').textContent = level;
 }
 
-// ── Draw loop ──────────────────────────────────────────
 function draw() {
   ctx.clearRect(0, 0, W, H);
   drawBackground();
@@ -644,7 +682,6 @@ function loop() {
   gameLoop = requestAnimationFrame(loop);
 }
 
-// ── Overlay ────────────────────────────────────────────
 function showOverlay(title, sub, btn, cb) {
   const ov = document.getElementById('overlay');
   ov.innerHTML = `
@@ -660,29 +697,49 @@ function showOverlay(title, sub, btn, cb) {
 function startGame() {
   document.getElementById('overlay').style.display = 'none';
   cancelAnimationFrame(gameLoop);
+  // Reset keys por seguridad
+  keys = {};
   buildLevel(level);
   resetPlayer();
   camX = 0;
   particles = [];
   state = 'playing';
   updateUI();
+  strategyMessage = "🧩 ESTRATEGIA: Avanza y salta sobre enemigos";
+  document.getElementById('strategyBox').textContent = strategyMessage;
   loop();
 }
 
 // ── Input ──────────────────────────────────────────────
-document.addEventListener('keydown', e => { keys[e.code] = true; e.preventDefault(); });
-document.addEventListener('keyup', e => { keys[e.code] = false; });
+function handleKeyDown(e) {
+  keys[e.code] = true;
+  if (["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code)) e.preventDefault();
+}
+function handleKeyUp(e) {
+  keys[e.code] = false;
+  if (["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code)) e.preventDefault();
+}
+document.addEventListener('keydown', handleKeyDown);
+document.addEventListener('keyup', handleKeyUp);
 
-// Mobile controls
+// Mobile controls mejorados
 const mLeft = document.getElementById('btnLeft');
 const mRight = document.getElementById('btnRight');
 const mJump = document.getElementById('btnJump');
-mLeft.addEventListener('touchstart', () => keys['mLeft'] = true);
-mLeft.addEventListener('touchend', () => keys['mLeft'] = false);
-mRight.addEventListener('touchstart', () => keys['mRight'] = true);
-mRight.addEventListener('touchend', () => keys['mRight'] = false);
-mJump.addEventListener('touchstart', () => keys['mJump'] = true);
-mJump.addEventListener('touchend', () => keys['mJump'] = false);
+
+function preventTouch(e) { e.preventDefault(); }
+mLeft.addEventListener('touchstart', (e) => { preventTouch(e); keys['mLeft'] = true; });
+mLeft.addEventListener('touchend', (e) => { preventTouch(e); keys['mLeft'] = false; });
+mRight.addEventListener('touchstart', (e) => { preventTouch(e); keys['mRight'] = true; });
+mRight.addEventListener('touchend', (e) => { preventTouch(e); keys['mRight'] = false; });
+mJump.addEventListener('touchstart', (e) => { preventTouch(e); keys['mJump'] = true; });
+mJump.addEventListener('touchend', (e) => { preventTouch(e); keys['mJump'] = false; });
+
+// Inicializar overlay
+document.getElementById('startBtn').addEventListener('click', () => {
+  document.getElementById('overlay').style.display = 'none';
+  startGame();
+});
 </script>
 </body>
 </html>
